@@ -37,6 +37,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Pressing `s` while creating a scene now toggles between creating an Image Scene or Tilemap Scene
 - Link Transfer events with packet size greater than 1 now require arrays for both the send and receive variables, ensuring the transferred values occupy consecutive memory
 - Identical scripts are now deduped in ROM reusing existing scripts, e.g. using prefab actor in two scenes will use only a single script where possible [@Mico27](https://github.com/Mico27)
+- Optimised codegen for static expressions
+- Add ability to use script values for X and Y coordinates in "Draw Text" event [@pau-tomas](https://github.com/pau-tomas)
 - Updated Polish localisation. [@ReptiIe](https://github.com/ReptiIe)
 - Updated Japanese localisation. [@tomo666](https://github.com/tomo666)
 - Updated Ukrainian localisation. [@AmakerGame](https://github.com/AmakerGame)
@@ -62,6 +64,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Fix issue where renaming a variable to have the same name but with different capitalisation could cause compiled symbol to change
 - Fix issue where debugger wouldn't display prefab scripts
 - Fix issue where new projects would git ignore FX Hammer files by default
+- Fix issue where cloning a pattern in the music editor could cause application to crash [@jackwalkerlabs](https://github.com/jackwalkerlabs)
+- Fix issue where using Bitwise Right Shift followed by Left Shift could cause scripts to be incorrectly optimised
 
 ## [4.3.2] - 2026-06-22
 

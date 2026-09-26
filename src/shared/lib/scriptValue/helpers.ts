@@ -14,6 +14,7 @@ import {
   isScriptValueVariable,
   ScriptValueAtom,
   OptimisedScriptValue,
+  ASMStaticScriptValue,
 } from "./types";
 import { OperatorSymbol, RPNToken } from "shared/lib/rpn/types";
 import { subpxShiftForUnits } from "shared/lib/helpers/subpixels";
@@ -586,17 +587,69 @@ export const constantInScriptValue = (
   });
 };
 
+const isASMStaticScriptValue = (
+  value: ScriptValue,
+): value is ASMStaticScriptValue => {
+  if (
+    value.type === "number" ||
+    value.type === "numberSymbol" ||
+    value.type === "constant"
+  ) {
+    return true;
+  }
+
+  if (
+    value.type === "add" ||
+    value.type === "sub" ||
+    value.type === "mul" ||
+    value.type === "div" ||
+    value.type === "mod" ||
+    value.type === "shl" ||
+    value.type === "shr" ||
+    value.type === "bAND" ||
+    value.type === "bOR" ||
+    value.type === "bXOR"
+  ) {
+    return (
+      isASMStaticScriptValue(value.valueA) &&
+      isASMStaticScriptValue(value.valueB)
+    );
+  }
+
+  if (value.type === "neg" || value.type === "bNOT") {
+    return isASMStaticScriptValue(value.value);
+  }
+
+  return false;
+};
+
+export type PrecompileScriptValueOptions = {
+  resolveConstants?: (id: string) => number;
+};
+
 export const precompileScriptValue = (
   input: ScriptValue,
   localsLabel = "",
-  rpnOperations: PrecompiledValueRPNOperation[] = [],
-  fetchOperations: PrecompiledValueFetch[] = [],
+  { resolveConstants }: PrecompileScriptValueOptions = {},
 ): [PrecompiledValueRPNOperation[], PrecompiledValueFetch[]] => {
+  const resolvedInput = resolveConstants
+    ? optimiseScriptValue(
+        mapScriptValue(input, (node) =>
+          node.type === "constant"
+            ? {
+                type: "number",
+                value: resolveConstants(node.value),
+              }
+            : node,
+        ),
+      )
+    : undefined;
+
   return precompileOptimisedScriptValue(
-    optimiseScriptValue(input),
+    resolvedInput?.type === "number"
+      ? resolvedInput
+      : optimiseScriptValue(input),
     localsLabel,
-    rpnOperations,
-    fetchOperations,
   );
 };
 
@@ -606,6 +659,18 @@ export const precompileOptimisedScriptValue = (
   rpnOperations: PrecompiledValueRPNOperation[] = [],
   fetchOperations: PrecompiledValueFetch[] = [],
 ): [PrecompiledValueRPNOperation[], PrecompiledValueFetch[]] => {
+  if (
+    (isValueOperation(input) || isUnaryOperation(input)) &&
+    isASMStaticScriptValue(input)
+  ) {
+    rpnOperations.push({
+      type: "asmExpression",
+      value: input,
+    });
+
+    return [peepholeRPN(rpnOperations), fetchOperations];
+  }
+
   if (input.type === "property") {
     if (input.target === "camera") {
       const positionPropertiesX = ["xpos", "pxpos", "spxpos"];
@@ -758,7 +823,7 @@ export const precompileOptimisedScriptValue = (
     }
   } else if (isValueOperation(input)) {
     if (input.valueA) {
-      precompileScriptValue(
+      precompileOptimisedScriptValue(
         input.valueA,
         localsLabel,
         rpnOperations,
@@ -766,7 +831,7 @@ export const precompileOptimisedScriptValue = (
       );
     }
     if (input.valueB) {
-      precompileScriptValue(
+      precompileOptimisedScriptValue(
         input.valueB,
         localsLabel,
         rpnOperations,
@@ -783,7 +848,7 @@ export const precompileOptimisedScriptValue = (
     });
   } else if (isUnaryOperation(input)) {
     if (input.value) {
-      precompileScriptValue(
+      precompileOptimisedScriptValue(
         input.value,
         localsLabel,
         rpnOperations,
@@ -995,7 +1060,7 @@ export const peepholeRPN = (
       }
     }
 
-    // SHR N followed by SHL N = noop
+    // SHR N followed by SHL N = clear lower N bits
     if (
       i + 3 < rpn.length &&
       rpn[i].type === "number" &&
@@ -1005,7 +1070,13 @@ export const peepholeRPN = (
     ) {
       const shrAmount = (rpn[i] as { value: number }).value;
       const shlAmount = (rpn[i + 2] as { value: number }).value;
+
       if (shrAmount === shlAmount) {
+        const mask = ~((1 << shlAmount) - 1) & 0xffff;
+
+        optimised.push({ type: "number", value: mask });
+        optimised.push({ type: "bAND" });
+
         i += 4;
         continue;
       }
